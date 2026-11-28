@@ -52,6 +52,7 @@ void skip_comment_block(location& loc, const context<TC>& ctx)
                     loc.advance();
                     break;
                 }
+                loc.advance();
             }
         }
         else if(syntax::newline(ctx.toml_spec()).scan(loc).is_ok())
