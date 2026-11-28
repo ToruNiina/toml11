@@ -48,3 +48,20 @@ role = "backend"
     CHECK_EQ(toml::find<int>(v, "database", "ports", 1), 8001);
     CHECK_EQ(toml::find<int>(v, "database", "ports", 2), 8002);
 }
+
+TEST_CASE("testing an invalid comment line followed by another comment line")
+{
+    // the first comment contains a byte that is not allowed in a comment
+    // (invalid UTF-8 or a control character). error recovery must skip the
+    // following comment lines and report the error instead of looping forever.
+    const std::string inputs[] = {
+        std::string("# \xF5\n# x\n"),
+        std::string("# \x01\n# x\n"),
+        std::string("# \xF5\n\n# x\n"),
+    };
+    for(const auto& input : inputs)
+    {
+        const auto res = toml::try_parse_str(input);
+        CHECK(res.is_err());
+    }
+}
