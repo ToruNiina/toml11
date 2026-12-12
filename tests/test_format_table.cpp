@@ -76,3 +76,19 @@ TEST_CASE("testing multiline table")
         CHECK_EQ(v, toml::parse_str(toml::format(v)));
     }
 }
+
+TEST_CASE("multiline inline tables put the closing brace on its own line")
+{
+    const auto spec = toml::spec::v(1, 1, 0);
+    const std::string input = "entries = {\n  a = 1,\n  b = 2\n }\n";
+    auto table = toml::parse_str<toml::ordered_type_config>(input, spec);
+    table.at("entries").as_table_fmt().body_indent = 2;
+
+    const auto formatted = toml::format(table, spec);
+    const std::string expected = "entries = {\n  a = 1,\n  b = 2\n }\n\n";
+    CHECK_EQ(formatted, expected);
+    CHECK_EQ(toml::parse_str<toml::ordered_type_config>(formatted, spec), table);
+
+    const auto empty = toml::parse_str("entries = {\n }\n", spec);
+    CHECK_EQ(toml::format(empty, spec), "entries = {\n }\n\n");
+}
