@@ -12172,6 +12172,7 @@ class serializer
         {
             retval.pop_back(); // '\n'
             retval.pop_back(); // ','
+            retval += char_type('\n'); // place the closing brace on its own line
         }
         this->current_indent_ -= fmt.body_indent;
         this->force_inline_ = false;
