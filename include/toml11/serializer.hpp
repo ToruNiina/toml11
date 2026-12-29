@@ -184,8 +184,13 @@ class serializer
         std::string retval;
         if(fmt.fmt == integer_format::dec)
         {
-            oss << std::setw(static_cast<int>(fmt.width)) << std::dec << i;
+            oss << std::dec << i;
             retval = insert_spacer(oss.str());
+            // add the spaces after `_`s. Otherwise `_` is inserted also between the spaces
+            if(retval.size() < fmt.width)
+            {
+                retval.insert(0, fmt.width - retval.size(), ' ');
+            }
 
             if(this->spec_.ext_num_suffix && ! fmt.suffix.empty())
             {

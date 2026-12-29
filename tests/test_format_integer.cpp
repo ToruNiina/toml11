@@ -22,6 +22,17 @@ TEST_CASE("testing decimal")
     CHECK_EQ(    "1_2_3_4",  toml::format(toml::value(     1234, decimal_fmt(4, 1))));
     CHECK_EQ(   "-1_2_3_4",  toml::format(toml::value(    -1234, decimal_fmt(5, 1))));
     CHECK_EQ("123_456_789",  toml::format(toml::value(123456789, decimal_fmt(9, 3))));
+
+    CHECK_EQ(  "    5",  toml::format(toml::value( 5, decimal_fmt(5, 0))));
+    CHECK_EQ(  "    5",  toml::format(toml::value( 5, decimal_fmt(5, 3))));
+    CHECK_EQ(  "   -5",  toml::format(toml::value(-5, decimal_fmt(5, 3))));
+}
+
+TEST_CASE("testing decimal after changing the value")
+{
+    auto v = toml::parse_str("a = 1_000_000");
+    v["a"].as_integer() = 5;
+    CHECK_EQ(toml::parse_str(toml::format(v)).at("a").as_integer(), 5);
 }
 
 TEST_CASE("testing hex")
