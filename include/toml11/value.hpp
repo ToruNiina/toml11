@@ -153,27 +153,8 @@ class basic_value
     {
         if(this == std::addressof(v)) {return *this;}
 
-        this->cleanup();
-        this->type_     = v.type_;
-        this->region_   = v.region_;
-        this->comments_ = v.comments_;
-#ifdef TOML11_ENABLE_ACCESS_CHECK
-        this->accessed_ = v.accessed();
-#endif
-        switch(this->type_)
-        {
-            case value_t::boolean        : assigner(boolean_        , v.boolean_        ); break;
-            case value_t::integer        : assigner(integer_        , v.integer_        ); break;
-            case value_t::floating       : assigner(floating_       , v.floating_       ); break;
-            case value_t::string         : assigner(string_         , v.string_         ); break;
-            case value_t::offset_datetime: assigner(offset_datetime_, v.offset_datetime_); break;
-            case value_t::local_datetime : assigner(local_datetime_ , v.local_datetime_ ); break;
-            case value_t::local_date     : assigner(local_date_     , v.local_date_     ); break;
-            case value_t::local_time     : assigner(local_time_     , v.local_time_     ); break;
-            case value_t::array          : assigner(array_          , v.array_          ); break;
-            case value_t::table          : assigner(table_          , v.table_          ); break;
-            default                      : assigner(empty_          , '\0'              ); break;
-        }
+        basic_value tmp(v);
+        *this = std::move(tmp);
         return *this;
     }
     basic_value& operator=(basic_value&& v)
@@ -181,13 +162,12 @@ class basic_value
         if(this == std::addressof(v)) {return *this;}
 
         this->cleanup();
-        this->type_     = v.type_;
         this->region_   = std::move(v.region_);
         this->comments_ = std::move(v.comments_);
 #ifdef TOML11_ENABLE_ACCESS_CHECK
         this->accessed_ = v.accessed();
 #endif
-        switch(this->type_)
+        switch(v.type_)
         {
             case value_t::boolean        : assigner(boolean_        , std::move(v.boolean_        )); break;
             case value_t::integer        : assigner(integer_        , std::move(v.integer_        )); break;
@@ -201,6 +181,7 @@ class basic_value
             case value_t::table          : assigner(table_          , std::move(v.table_          )); break;
             default                      : assigner(empty_          , '\0'                         ); break;
         }
+        this->type_ = v.type_;
         return *this;
     }
     // }}}
@@ -331,51 +312,8 @@ class basic_value
     template<typename TI>
     basic_value& operator=(basic_value<TI> other)
     {
-        this->cleanup();
-        this->region_ = other.region_;
-        this->comments_    = comment_type(other.comments_);
-        this->type_        = other.type_;
-#ifdef TOML11_ENABLE_ACCESS_CHECK
-        this->accessed_ = other.accessed();
-#endif
-
-        switch(other.type_)
-        {
-            // use auto-convert in constructor
-            case value_t::boolean        : assigner(boolean_        , std::move(other.boolean_        )); break;
-            case value_t::integer        : assigner(integer_        , std::move(other.integer_        )); break;
-            case value_t::floating       : assigner(floating_       , std::move(other.floating_       )); break;
-            case value_t::string         : assigner(string_         , std::move(other.string_         )); break;
-            case value_t::offset_datetime: assigner(offset_datetime_, std::move(other.offset_datetime_)); break;
-            case value_t::local_datetime : assigner(local_datetime_ , std::move(other.local_datetime_ )); break;
-            case value_t::local_date     : assigner(local_date_     , std::move(other.local_date_     )); break;
-            case value_t::local_time     : assigner(local_time_     , std::move(other.local_time_     )); break;
-
-            // may have different container type
-            case value_t::array          :
-            {
-                array_type tmp(
-                    std::make_move_iterator(other.array_.value.get().begin()),
-                    std::make_move_iterator(other.array_.value.get().end()));
-                assigner(array_, array_storage(
-                        detail::storage<array_type>(std::move(tmp)),
-                        other.array_.format
-                    ));
-                break;
-            }
-            case value_t::table          :
-            {
-                table_type tmp(
-                    std::make_move_iterator(other.table_.value.get().begin()),
-                    std::make_move_iterator(other.table_.value.get().end()));
-                assigner(table_, table_storage(
-                        detail::storage<table_type>(std::move(tmp)),
-                        other.table_.format
-                    ));
-                break;
-            }
-            default: break;
-        }
+        basic_value tmp(std::move(other));
+        *this = std::move(tmp);
         return *this;
     }
     // }}}
@@ -409,13 +347,14 @@ class basic_value
         {
             fmt = this->as_boolean_fmt();
         }
+        boolean_storage val(x, fmt);
         this->cleanup();
-        this->type_   = value_t::boolean;
         this->region_ = region_type{};
 #ifdef TOML11_ENABLE_ACCESS_CHECK
         this->accessed_ = false;
 #endif
-        assigner(this->boolean_, boolean_storage(x, fmt));
+        assigner(this->boolean_, std::move(val));
+        this->type_ = value_t::boolean;
         return *this;
     }
 
@@ -449,13 +388,14 @@ class basic_value
         {
             fmt = this->as_integer_fmt();
         }
+        integer_storage val(std::move(x), std::move(fmt));
         this->cleanup();
-        this->type_   = value_t::integer;
         this->region_ = region_type{};
 #ifdef TOML11_ENABLE_ACCESS_CHECK
         this->accessed_ = false;
 #endif
-        assigner(this->integer_, integer_storage(std::move(x), std::move(fmt)));
+        assigner(this->integer_, std::move(val));
+        this->type_ = value_t::integer;
         return *this;
     }
 
@@ -502,13 +442,14 @@ class basic_value
         {
             fmt = this->as_integer_fmt();
         }
+        integer_storage val(x, std::move(fmt));
         this->cleanup();
-        this->type_   = value_t::integer;
         this->region_ = region_type{};
 #ifdef TOML11_ENABLE_ACCESS_CHECK
         this->accessed_ = false;
 #endif
-        assigner(this->integer_, integer_storage(x, std::move(fmt)));
+        assigner(this->integer_, std::move(val));
+        this->type_ = value_t::integer;
         return *this;
     }
 
@@ -542,13 +483,14 @@ class basic_value
         {
             fmt = this->as_floating_fmt();
         }
+        floating_storage val(std::move(x), std::move(fmt));
         this->cleanup();
-        this->type_   = value_t::floating;
         this->region_ = region_type{};
 #ifdef TOML11_ENABLE_ACCESS_CHECK
         this->accessed_ = false;
 #endif
-        assigner(this->floating_, floating_storage(std::move(x), std::move(fmt)));
+        assigner(this->floating_, std::move(val));
+        this->type_ = value_t::floating;
         return *this;
     }
 
@@ -599,13 +541,14 @@ class basic_value
         {
             fmt = this->as_floating_fmt();
         }
+        floating_storage val(x, std::move(fmt));
         this->cleanup();
-        this->type_   = value_t::floating;
         this->region_ = region_type{};
 #ifdef TOML11_ENABLE_ACCESS_CHECK
         this->accessed_ = false;
 #endif
-        assigner(this->floating_, floating_storage(x, std::move(fmt)));
+        assigner(this->floating_, std::move(val));
+        this->type_ = value_t::floating;
         return *this;
     }
 
@@ -640,13 +583,14 @@ class basic_value
         {
             fmt = this->as_string_fmt();
         }
+        string_storage val(std::move(x), std::move(fmt));
         this->cleanup();
-        this->type_   = value_t::string;
         this->region_ = region_type{};
 #ifdef TOML11_ENABLE_ACCESS_CHECK
         this->accessed_ = false;
 #endif
-        assigner(this->string_, string_storage(x, std::move(fmt)));
+        assigner(this->string_, std::move(val));
+        this->type_ = value_t::string;
         return *this;
     }
 
@@ -679,13 +623,14 @@ class basic_value
         {
             fmt = this->as_string_fmt();
         }
+        string_storage val(string_type(x), std::move(fmt));
         this->cleanup();
-        this->type_   = value_t::string;
         this->region_ = region_type{};
 #ifdef TOML11_ENABLE_ACCESS_CHECK
         this->accessed_ = false;
 #endif
-        assigner(this->string_, string_storage(string_type(x), std::move(fmt)));
+        assigner(this->string_, std::move(val));
+        this->type_ = value_t::string;
         return *this;
     }
 
@@ -720,13 +665,14 @@ class basic_value
         {
             fmt = this->as_string_fmt();
         }
+        string_storage val(string_type(x), std::move(fmt));
         this->cleanup();
-        this->type_   = value_t::string;
         this->region_ = region_type{};
 #ifdef TOML11_ENABLE_ACCESS_CHECK
         this->accessed_ = false;
 #endif
-        assigner(this->string_, string_storage(string_type(x), std::move(fmt)));
+        assigner(this->string_, std::move(val));
+        this->type_ = value_t::string;
         return *this;
     }
 
@@ -784,13 +730,14 @@ class basic_value
         {
             fmt = this->as_string_fmt();
         }
+        string_storage val(detail::string_conv<string_type>(x), std::move(fmt));
         this->cleanup();
-        this->type_   = value_t::string;
         this->region_ = region_type{};
 #ifdef TOML11_ENABLE_ACCESS_CHECK
         this->accessed_ = false;
 #endif
-        assigner(this->string_, string_storage(detail::string_conv<string_type>(x), std::move(fmt)));
+        assigner(this->string_, std::move(val));
+        this->type_ = value_t::string;
         return *this;
     }
 
@@ -825,13 +772,14 @@ class basic_value
         {
             fmt = this->as_local_date_fmt();
         }
+        local_date_storage val(x, fmt);
         this->cleanup();
-        this->type_   = value_t::local_date;
         this->region_ = region_type{};
 #ifdef TOML11_ENABLE_ACCESS_CHECK
         this->accessed_ = false;
 #endif
-        assigner(this->local_date_, local_date_storage(x, fmt));
+        assigner(this->local_date_, std::move(val));
+        this->type_ = value_t::local_date;
         return *this;
     }
 
@@ -866,13 +814,14 @@ class basic_value
         {
             fmt = this->as_local_time_fmt();
         }
+        local_time_storage val(x, fmt);
         this->cleanup();
-        this->type_   = value_t::local_time;
         this->region_ = region_type{};
 #ifdef TOML11_ENABLE_ACCESS_CHECK
         this->accessed_ = false;
 #endif
-        assigner(this->local_time_, local_time_storage(x, fmt));
+        assigner(this->local_time_, std::move(val));
+        this->type_ = value_t::local_time;
         return *this;
     }
 
@@ -906,13 +855,14 @@ class basic_value
         {
             fmt = this->as_local_time_fmt();
         }
+        local_time_storage val(local_time_type(x), std::move(fmt));
         this->cleanup();
-        this->type_   = value_t::local_time;
         this->region_ = region_type{};
 #ifdef TOML11_ENABLE_ACCESS_CHECK
         this->accessed_ = false;
 #endif
-        assigner(this->local_time_, local_time_storage(local_time_type(x), std::move(fmt)));
+        assigner(this->local_time_, std::move(val));
+        this->type_ = value_t::local_time;
         return *this;
     }
 
@@ -947,13 +897,14 @@ class basic_value
         {
             fmt = this->as_local_datetime_fmt();
         }
+        local_datetime_storage val(x, fmt);
         this->cleanup();
-        this->type_   = value_t::local_datetime;
         this->region_ = region_type{};
 #ifdef TOML11_ENABLE_ACCESS_CHECK
         this->accessed_ = false;
 #endif
-        assigner(this->local_datetime_, local_datetime_storage(x, fmt));
+        assigner(this->local_datetime_, std::move(val));
+        this->type_ = value_t::local_datetime;
         return *this;
     }
 
@@ -988,13 +939,14 @@ class basic_value
         {
             fmt = this->as_offset_datetime_fmt();
         }
+        offset_datetime_storage val(x, fmt);
         this->cleanup();
-        this->type_   = value_t::offset_datetime;
         this->region_ = region_type{};
 #ifdef TOML11_ENABLE_ACCESS_CHECK
         this->accessed_ = false;
 #endif
-        assigner(this->offset_datetime_, offset_datetime_storage(x, fmt));
+        assigner(this->offset_datetime_, std::move(val));
+        this->type_ = value_t::offset_datetime;
         return *this;
     }
 
@@ -1023,13 +975,14 @@ class basic_value
         {
             fmt = this->as_offset_datetime_fmt();
         }
+        offset_datetime_storage val(offset_datetime_type(x), fmt);
         this->cleanup();
-        this->type_   = value_t::offset_datetime;
         this->region_ = region_type{};
 #ifdef TOML11_ENABLE_ACCESS_CHECK
         this->accessed_ = false;
 #endif
-        assigner(this->offset_datetime_, offset_datetime_storage(offset_datetime_type(x), fmt));
+        assigner(this->offset_datetime_, std::move(val));
+        this->type_ = value_t::offset_datetime;
         return *this;
     }
 
@@ -1065,14 +1018,14 @@ class basic_value
         {
             fmt = this->as_array_fmt();
         }
+        array_storage val(detail::storage<array_type>(std::move(x)), std::move(fmt));
         this->cleanup();
-        this->type_   = value_t::array;
         this->region_ = region_type{};
 #ifdef TOML11_ENABLE_ACCESS_CHECK
         this->accessed_ = false;
 #endif
-        assigner(this->array_, array_storage(
-                    detail::storage<array_type>(std::move(x)), std::move(fmt)));
+        assigner(this->array_, std::move(val));
+        this->type_ = value_t::array;
         return *this;
     }
 
@@ -1129,16 +1082,16 @@ class basic_value
         {
             fmt = this->as_array_fmt();
         }
+        array_type a(std::make_move_iterator(x.begin()),
+                     std::make_move_iterator(x.end()));
+        array_storage val(detail::storage<array_type>(std::move(a)), std::move(fmt));
         this->cleanup();
-        this->type_   = value_t::array;
         this->region_ = region_type{};
 #ifdef TOML11_ENABLE_ACCESS_CHECK
         this->accessed_ = false;
 #endif
-        array_type a(std::make_move_iterator(x.begin()),
-                     std::make_move_iterator(x.end()));
-        assigner(this->array_, array_storage(
-                    detail::storage<array_type>(std::move(a)), std::move(fmt)));
+        assigner(this->array_, std::move(val));
+        this->type_ = value_t::array;
         return *this;
     }
 
@@ -1174,14 +1127,14 @@ class basic_value
         {
             fmt = this->as_table_fmt();
         }
+        table_storage val(detail::storage<table_type>(std::move(x)), std::move(fmt));
         this->cleanup();
-        this->type_   = value_t::table;
         this->region_ = region_type{};
 #ifdef TOML11_ENABLE_ACCESS_CHECK
         this->accessed_ = false;
 #endif
-        assigner(this->table_, table_storage(
-            detail::storage<table_type>(std::move(x)), std::move(fmt)));
+        assigner(this->table_, std::move(val));
+        this->type_ = value_t::table;
         return *this;
     }
 
@@ -1236,16 +1189,16 @@ class basic_value
         {
             fmt = this->as_table_fmt();
         }
+        table_type t(std::make_move_iterator(x.begin()),
+                     std::make_move_iterator(x.end()));
+        table_storage val(detail::storage<table_type>(std::move(t)), std::move(fmt));
         this->cleanup();
-        this->type_   = value_t::table;
         this->region_ = region_type{};
 #ifdef TOML11_ENABLE_ACCESS_CHECK
         this->accessed_ = false;
 #endif
-        table_type t(std::make_move_iterator(x.begin()),
-                     std::make_move_iterator(x.end()));
-        assigner(this->table_, table_storage(
-            detail::storage<table_type>(std::move(t)), std::move(fmt)));
+        assigner(this->table_, std::move(val));
+        this->type_ = value_t::table;
         return *this;
     }
 

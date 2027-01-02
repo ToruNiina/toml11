@@ -11,6 +11,7 @@
 #include <utility>
 
 #include <cassert>
+#include <cstdint>
 
 namespace toml
 {
@@ -186,87 +187,89 @@ struct result
     using value_type = typename success_type::value_type;
     using error_type = typename failure_type::value_type;
 
-    result(success_type s): is_ok_(true),  succ_(std::move(s)) {}
-    result(failure_type f): is_ok_(false), fail_(std::move(f)) {}
+    result(success_type s): state_(state_t::ok),  succ_(std::move(s)) {}
+    result(failure_type f): state_(state_t::err), fail_(std::move(f)) {}
 
     template<typename U, cxx::enable_if_t<cxx::conjunction<
             cxx::negation<std::is_same<cxx::remove_cvref_t<U>, value_type>>,
             std::is_convertible<cxx::remove_cvref_t<U>, value_type>
         >::value, std::nullptr_t> = nullptr>
-    result(success<U> s): is_ok_(true),  succ_(std::move(s.value)) {}
+    result(success<U> s): state_(state_t::ok),  succ_(std::move(s.value)) {}
 
     template<typename U, cxx::enable_if_t<cxx::conjunction<
             cxx::negation<std::is_same<cxx::remove_cvref_t<U>, error_type>>,
             std::is_convertible<cxx::remove_cvref_t<U>, error_type>
         >::value, std::nullptr_t> = nullptr>
-    result(failure<U> f): is_ok_(false), fail_(std::move(f.value)) {}
+    result(failure<U> f): state_(state_t::err), fail_(std::move(f.value)) {}
 
     result& operator=(success_type s)
     {
         this->cleanup();
-        this->is_ok_ = true;
         auto tmp = ::new(std::addressof(this->succ_)) success_type(std::move(s));
         assert(tmp == std::addressof(this->succ_));
         (void)tmp;
+        this->state_ = state_t::ok;
         return *this;
     }
     result& operator=(failure_type f)
     {
         this->cleanup();
-        this->is_ok_ = false;
         auto tmp = ::new(std::addressof(this->fail_)) failure_type(std::move(f));
         assert(tmp == std::addressof(this->fail_));
         (void)tmp;
+        this->state_ = state_t::err;
         return *this;
     }
 
     template<typename U>
     result& operator=(success<U> s)
     {
+        success_type val(std::move(s.value));
         this->cleanup();
-        this->is_ok_ = true;
-        auto tmp = ::new(std::addressof(this->succ_)) success_type(std::move(s.value));
+        auto tmp = ::new(std::addressof(this->succ_)) success_type(std::move(val));
         assert(tmp == std::addressof(this->succ_));
         (void)tmp;
+        this->state_ = state_t::ok;
         return *this;
     }
     template<typename U>
     result& operator=(failure<U> f)
     {
+        failure_type val(std::move(f.value));
         this->cleanup();
-        this->is_ok_ = false;
-        auto tmp = ::new(std::addressof(this->fail_)) failure_type(std::move(f.value));
+        auto tmp = ::new(std::addressof(this->fail_)) failure_type(std::move(val));
         assert(tmp == std::addressof(this->fail_));
         (void)tmp;
+        this->state_ = state_t::err;
         return *this;
     }
 
     ~result() noexcept {this->cleanup();}
 
-    result(const result& other): is_ok_(other.is_ok())
+    result(const result& other): state_(other.state_)
     {
-        if(other.is_ok())
+        if(other.state_ == state_t::ok)
         {
             auto tmp = ::new(std::addressof(this->succ_)) success_type(other.succ_);
             assert(tmp == std::addressof(this->succ_));
             (void)tmp;
         }
-        else
+        else if(other.state_ == state_t::err)
         {
             auto tmp = ::new(std::addressof(this->fail_)) failure_type(other.fail_);
             assert(tmp == std::addressof(this->fail_));
             (void)tmp;
         }
     }
-    result(result&& other): is_ok_(other.is_ok())
+    result(result&& other): state_(other.state_)
     {
-        if(other.is_ok())
+        if(other.state_ == state_t::ok)
         {
             auto tmp = ::new(std::addressof(this->succ_)) success_type(std::move(other.succ_));
             assert(tmp == std::addressof(this->succ_));
             (void)tmp;
         }
-        else
+        else if(other.state_ == state_t::err)
         {
             auto tmp = ::new(std::addressof(this->fail_)) failure_type(std::move(other.fail_));
             assert(tmp == std::addressof(this->fail_));
@@ -276,38 +279,29 @@ struct result
 
     result& operator=(const result& other)
     {
-        this->cleanup();
-        if(other.is_ok())
-        {
-            auto tmp = ::new(std::addressof(this->succ_)) success_type(other.succ_);
-            assert(tmp == std::addressof(this->succ_));
-            (void)tmp;
-        }
-        else
-        {
-            auto tmp = ::new(std::addressof(this->fail_)) failure_type(other.fail_);
-            assert(tmp == std::addressof(this->fail_));
-            (void)tmp;
-        }
-        is_ok_ = other.is_ok();
+        if(this == std::addressof(other)) {return *this;}
+        result tmp(other);
+        *this = std::move(tmp);
         return *this;
     }
     result& operator=(result&& other)
     {
+        if(this == std::addressof(other)) {return *this;}
         this->cleanup();
-        if(other.is_ok())
+        if(other.state_ == state_t::ok)
         {
             auto tmp = ::new(std::addressof(this->succ_)) success_type(std::move(other.succ_));
             assert(tmp == std::addressof(this->succ_));
             (void)tmp;
+            this->state_ = state_t::ok;
         }
-        else
+        else if(other.state_ == state_t::err)
         {
             auto tmp = ::new(std::addressof(this->fail_)) failure_type(std::move(other.fail_));
             assert(tmp == std::addressof(this->fail_));
             (void)tmp;
+            this->state_ = state_t::err;
         }
-        is_ok_ = other.is_ok();
         return *this;
     }
 
@@ -317,15 +311,15 @@ struct result
             std::is_convertible<cxx::remove_cvref_t<U>, value_type>,
             std::is_convertible<cxx::remove_cvref_t<F>, error_type>
         >::value, std::nullptr_t> = nullptr>
-    result(result<U, F> other): is_ok_(other.is_ok())
+    result(result<U, F> other): state_(other.is_ok() ? state_t::ok : (other.is_err() ? state_t::err : state_t::empty))
     {
-        if(other.is_ok())
+        if(this->state_ == state_t::ok)
         {
             auto tmp = ::new(std::addressof(this->succ_)) success_type(std::move(other.as_ok()));
             assert(tmp == std::addressof(this->succ_));
             (void)tmp;
         }
-        else
+        else if(this->state_ == state_t::err)
         {
             auto tmp = ::new(std::addressof(this->fail_)) failure_type(std::move(other.as_err()));
             assert(tmp == std::addressof(this->fail_));
@@ -341,31 +335,19 @@ struct result
         >::value, std::nullptr_t> = nullptr>
     result& operator=(result<U, F> other)
     {
-        this->cleanup();
-        if(other.is_ok())
-        {
-            auto tmp = ::new(std::addressof(this->succ_)) success_type(std::move(other.as_ok()));
-            assert(tmp == std::addressof(this->succ_));
-            (void)tmp;
-        }
-        else
-        {
-            auto tmp = ::new(std::addressof(this->fail_)) failure_type(std::move(other.as_err()));
-            assert(tmp == std::addressof(this->fail_));
-            (void)tmp;
-        }
-        is_ok_ = other.is_ok();
+        result tmp(std::move(other));
+        *this = std::move(tmp);
         return *this;
     }
 
-    bool is_ok()  const noexcept {return is_ok_;}
-    bool is_err() const noexcept {return !is_ok_;}
+    bool is_ok()  const noexcept {return state_ == state_t::ok;}
+    bool is_err() const noexcept {return state_ == state_t::err;}
 
-    explicit operator bool() const noexcept {return is_ok_;}
+    explicit operator bool() const noexcept {return this->is_ok();}
 
     value_type& unwrap(cxx::source_location loc = cxx::source_location::current())
     {
-        if(this->is_err())
+        if( ! this->is_ok())
         {
             throw bad_result_access("toml::result: bad unwrap" + cxx::to_string(loc));
         }
@@ -373,7 +355,7 @@ struct result
     }
     value_type const& unwrap(cxx::source_location loc = cxx::source_location::current()) const
     {
-        if(this->is_err())
+        if( ! this->is_ok())
         {
             throw bad_result_access("toml::result: bad unwrap" + cxx::to_string(loc));
         }
@@ -382,18 +364,18 @@ struct result
 
     value_type& unwrap_or(value_type& opt) noexcept
     {
-        if(this->is_err()) {return opt;}
+        if( ! this->is_ok()) {return opt;}
         return this->succ_.get();
     }
     value_type const& unwrap_or(value_type const& opt) const noexcept
     {
-        if(this->is_err()) {return opt;}
+        if( ! this->is_ok()) {return opt;}
         return this->succ_.get();
     }
 
     error_type& unwrap_err(cxx::source_location loc = cxx::source_location::current())
     {
-        if(this->is_ok())
+        if( ! this->is_err())
         {
             throw bad_result_access("toml::result: bad unwrap_err" + cxx::to_string(loc));
         }
@@ -401,7 +383,7 @@ struct result
     }
     error_type const& unwrap_err(cxx::source_location loc = cxx::source_location::current()) const
     {
-        if(this->is_ok())
+        if( ! this->is_err())
         {
             throw bad_result_access("toml::result: bad unwrap_err" + cxx::to_string(loc));
         }
@@ -439,8 +421,16 @@ struct result
 #pragma GCC diagnostic ignored "-Wduplicated-branches"
 #endif
 
-        if(this->is_ok_) {this->succ_.~success_type();}
-        else             {this->fail_.~failure_type();}
+        if(this->state_ == state_t::ok)
+        {
+            this->succ_.~success_type();
+            this->state_ = state_t::empty;
+        }
+        else if(this->state_ == state_t::err)
+        {
+            this->fail_.~failure_type();
+            this->state_ = state_t::empty;
+        }
 
 #if defined(__GNUC__) && ! defined(__clang__)
 #pragma GCC diagnostic pop
@@ -450,7 +440,14 @@ struct result
 
   private:
 
-    bool      is_ok_;
+    enum class state_t : std::uint8_t
+    {
+        ok,
+        err,
+        empty
+    };
+
+    state_t state_;
     union
     {
         success_type succ_;
