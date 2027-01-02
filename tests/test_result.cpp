@@ -146,3 +146,77 @@ TEST_CASE("testing result<reference_wrapper>")
         CHECK_EQ(b, "foobar");
     }
 }
+
+namespace
+{
+struct throwing_value
+{
+    static int& live_count() noexcept
+    {
+        static int n = 0;
+        return n;
+    }
+    static bool& throw_on_copy() noexcept
+    {
+        static bool f = false;
+        return f;
+    }
+    static bool& throw_on_move() noexcept
+    {
+        static bool f = false;
+        return f;
+    }
+
+    int val;
+
+    explicit throwing_value(int v): val(v) {++live_count();}
+    throwing_value(const throwing_value& other): val(other.val)
+    {
+        if(throw_on_copy())
+        {
+            throw std::runtime_error("copy failed");
+        }
+        ++live_count();
+    }
+    throwing_value(throwing_value&& other): val(other.val)
+    {
+        if(throw_on_move())
+        {
+            throw std::runtime_error("move failed");
+        }
+        ++live_count();
+    }
+    throwing_value& operator=(const throwing_value&) = delete;
+    throwing_value& operator=(throwing_value&&)      = delete;
+    ~throwing_value() noexcept {--live_count();}
+};
+} // namespace
+
+TEST_CASE("testing assignment exception safety")
+{
+    throwing_value::live_count()    = 0;
+    throwing_value::throw_on_copy() = false;
+    throwing_value::throw_on_move() = false;
+
+    {
+        toml::result<throwing_value, int> dst = toml::ok(throwing_value(1));
+        toml::result<throwing_value, int> src = toml::ok(throwing_value(2));
+        throwing_value::throw_on_copy() = true;
+        CHECK_THROWS_AS(dst = src, std::runtime_error);
+        throwing_value::throw_on_copy() = false;
+        CHECK(dst.is_ok());
+        CHECK(dst.unwrap().val == 1);
+    }
+    CHECK(throwing_value::live_count() == 0);
+
+    {
+        toml::result<throwing_value, int> dst = toml::ok(throwing_value(10));
+        toml::result<throwing_value, int> src = toml::ok(throwing_value(20));
+        throwing_value::throw_on_move() = true;
+        CHECK_THROWS_AS(dst = std::move(src), std::runtime_error);
+        throwing_value::throw_on_move() = false;
+        CHECK(!dst.is_ok());
+        CHECK(!dst.is_err());
+    }
+    CHECK(throwing_value::live_count() == 0);
+}
